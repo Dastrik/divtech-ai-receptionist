@@ -1,0 +1,22 @@
+[
+  {"call_id":"case-01","name":"Complete booking","expected_status":"confirmed","requested_day":"Tuesday","call":{"name":"Riya","phone":"9876543210","service":"Haircut","time":"11:30"}},
+  {"call_id":"case-02","name":"Missing caller name","expected_status":"needs_review","call":{"phone":"9876543210","service":"Facial","time":"12:00"}},
+  {"call_id":"case-03","name":"Missing phone","expected_status":"needs_review","call":{"name":"Riya","service":"Haircut","time":"12:00"}},
+  {"call_id":"case-04","name":"Invalid phone","expected_status":"needs_review","call":{"name":"Riya","phone":"12345","service":"Facial","time":"12:00"}},
+  {"call_id":"case-05","name":"Out of hours morning","expected_status":"needs_review","call":{"name":"Riya","phone":"9876543211","service":"Facial","time":"9:00"}},
+  {"call_id":"case-06","name":"Monday closure","expected_status":"needs_review","requested_day":"Monday","call":{"name":"Riya","phone":"9876543212","service":"Haircut","time":"12:00"}},
+  {"call_id":"case-07","name":"Unknown service","expected_status":"needs_review","call":{"name":"Riya","phone":"9876543213","service":"Tattoo removal","time":"12:00"}},
+  {"call_id":"case-08","name":"Duplicate booking","expected_status":"needs_review","requested_day":"Tuesday","call":{"name":"Riya","phone":"+91 98765 43210","service":"Hair cut","time":"11:30"}},
+  {"call_id":"case-09","name":"Partial name","expected_status":"needs_review","call":{"name":"R","phone":"9876543214","service":"Facial","time":"13:00"}},
+  {"call_id":"case-10","name":"Caller asks price","expected_status":"needs_review","call":{"name":"Riya","phone":"9876543215","service":"price of haircut","time":"13:00"}},
+  {"call_id":"case-11","name":"Unsupported request","expected_status":"needs_review","call":{"name":"Riya","phone":"9876543216","service":"Laser hair removal","time":"13:00"}},
+  {"call_id":"case-12","name":"Ambiguous time","expected_status":"needs_review","call":{"name":"Riya","phone":"9876543217","service":"Facial","time":"afternoon"}},
+  {"call_id":"case-13","name":"Multiple services","expected_status":"needs_review","call":{"name":"Riya","phone":"9876543218","service":"Facial and manicure","time":"14:00"}},
+  {"call_id":"case-14","name":"Human escalation","expected_status":"needs_review","call":{"name":"Riya","phone":"9876543219","service":"Bridal","time":"18:00","human_escalation":true}},
+  {"call_id":"case-15","name":"Missing service","expected_status":"needs_review","call":{"name":"Riya","phone":"9876543220","time":"14:00"}},
+  {"call_id":"case-16","name":"Confirmed booking format","expected_status":"confirmed","call":{"name":"Neha","phone":"9876543221","service":"Hair Colour","time":"4:00 pm"}},
+  {"call_id":"case-17","name":"Malformed data","expected_status":"needs_review","call":{"name":"Neha","phone":"not-a-number","service":null,"time":"noon"}},
+  {"call_id":"case-18","name":"Empty input","expected_status":"needs_review","call":{"name":"","phone":"","service":"","time":""}},
+  {"call_id":"case-19","name":"Hinglish service","expected_status":"confirmed","call":{"name":"Neha Shah","phone":"+919876543222","service":"Manicure","time":"15:30"}},
+  {"call_id":"case-20","name":"Malformed PII types","expected_status":"needs_review","call":{"name":{"first":"Neha"},"phone":9876543223,"service":["Pedicure"],"time":{"hour":21}}}
+]
