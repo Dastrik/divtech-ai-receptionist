@@ -14,5 +14,15 @@ python3 receptionist_mvp.py
 python3 -m unittest test_receptionist_mvp.py -v
 ```
 
+Run the local demo server:
+
+```bash
+cd mvp
+python3 receptionist_server.py
+```
+
+Open `http://127.0.0.1:8765`. This server intentionally runs on localhost only and
+does not connect to telephony, LLM providers, CRM, email or payment systems.
+
 The harness does not make telephone calls, send email or messages, publish content,
 contact prospects, spend money, or modify production CRM or billing systems.

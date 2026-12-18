@@ -11,6 +11,7 @@ from receptionist_mvp import (
     normalize_phone,
     normalize_service,
 )
+from receptionist_server import extract_name, extract_phone, extract_service, extract_time, process_turn
 
 
 class ReceptionistMvpTests(unittest.TestCase):
@@ -72,6 +73,38 @@ class ReceptionistMvpTests(unittest.TestCase):
         result = process_call(self.database, "unit-malformed-payload", None)
         self.assertEqual(result["status"], "needs_review")
         self.assertIn("malformed_payload", result["errors"])
+
+    def test_server_extractors(self):
+        self.assertEqual(extract_phone("My number is 9876543210"), "9876543210")
+        self.assertEqual(extract_service("I want a haircut"), "haircut")
+        self.assertEqual(extract_time("Please book 4 pm"), "4 pm")
+        self.assertEqual(extract_name("My name is Riya"), "Riya")
+        self.assertIsNone(extract_service("Facial and manicure"))
+        self.assertIsNone(extract_service("Price of haircut"))
+
+    def test_server_turn_updates_fields_and_masks_pii(self):
+        fields = {}
+        first = process_turn(
+            self.database,
+            "unit-server-turn",
+            "My name is Riya, my phone is 9876543999, I want a facial at 11:30",
+            fields,
+        )
+        self.assertEqual(first["lead"]["phone"], "******3999")
+        self.assertEqual(first["lead"]["status"], "confirmed")
+
+    def test_reprocessing_call_id_is_confirmed_not_duplicate(self):
+        call = {
+            "name": "Idempotent",
+            "phone": "9876543888",
+            "service": "Facial",
+            "time": "12:30",
+        }
+        first = process_call(self.database, "unit-idempotent", call)
+        second = process_call(self.database, "unit-idempotent", call)
+        self.assertEqual(first["status"], "confirmed")
+        self.assertEqual(second["status"], "confirmed")
+        self.assertNotIn("duplicate_booking", second["errors"])
 
 
 if __name__ == "__main__":

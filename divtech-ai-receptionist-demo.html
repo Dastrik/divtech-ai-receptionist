@@ -4,8 +4,6 @@
 <meta charset="UTF-8">
 <title>DIVTECH — AI Receptionist Live Demo</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,500&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root{
     --paper:#F7F3EB;
@@ -458,6 +456,12 @@ function updateSlip(){
     statusBanner.classList.add('confirmed');
     statusDot.classList.add('ended');
     statusText.textContent = 'call ended';
+  } else if(leadData.status === 'needs_review' &&
+            leadData.name && leadData.phone && leadData.service && leadData.time){
+    statusBanner.textContent = 'HUMAN REVIEW REQUIRED';
+    statusBanner.classList.add('confirmed');
+    statusDot.classList.add('ended');
+    statusText.textContent = 'call ended';
   } else {
     statusBanner.textContent = 'CALL IN PROGRESS';
     statusBanner.classList.remove('confirmed');
@@ -478,52 +482,61 @@ function stopTimer(){
   timerHandle = null;
 }
 
+let callId = null;
+let callReady = false;
+let resetGeneration = 0;
+const browserToken = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+
 async function callClaude(){
+  const messageCallId = callId;
+  const messageGeneration = resetGeneration;
   const typing = addBubble('Aanya typing…', 'typing');
   sendBtn.disabled = true;
   micBtn.disabled = true;
   try{
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
+   const response = await fetch("/api/message", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+     headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
-        model: "claude-sonnet-4-6",
-        max_tokens: 1000,
-        system: SYSTEM_PROMPT,
-        messages: messages
+       call_id: callId,
+       text: messages[messages.length - 1].content
       })
     });
-    const data = await response.json();
+   if(!response.ok) throw new Error('Local receptionist service rejected the request');
+   const data = await response.json();
     typing.remove();
-    const raw = (data.content || []).map(c => c.text || '').join('');
-    let spoken = raw;
-    let dataLine = null;
-    const marker = '###DATA###';
-    const idx = raw.indexOf(marker);
-    if(idx !== -1){
-      spoken = raw.slice(0, idx).trim();
-      dataLine = raw.slice(idx + marker.length).trim();
-    }
-    messages.push({role:"assistant", content: raw});
+   if(messageCallId !== callId || messageGeneration !== resetGeneration) return;
+   const spoken = data.spoken;
+   messages.push({role:"assistant", content: spoken});
     addBubble(spoken, 'agent');
     speak(spoken);
-    if(dataLine){
-      try{
-        const parsed = JSON.parse(dataLine.split('\n')[0]);
-        leadData = {...leadData, ...parsed};
-        updateSlip();
-      }catch(e){ /* ignore parse errors, demo stays graceful */ }
-    }
+   leadData = {
+     name: data.lead.name,
+     phone: data.lead.phone,
+     service: data.lead.service,
+     time: data.lead.time,
+     status: data.lead.status
+   };
+   updateSlip();
+   const terminalLead = leadData.status === 'confirmed' ||
+     (leadData.status === 'needs_review' &&
+      leadData.name && leadData.phone && leadData.service && leadData.time);
+   if(terminalLead) callReady = false;
   }catch(err){
+    if(messageCallId !== callId || messageGeneration !== resetGeneration) return;
     typing.remove();
     addBubble('(connection issue — check network settings and retry)', 'system');
   }
-  sendBtn.disabled = false;
-  micBtn.disabled = false;
+  sendBtn.disabled = !callReady;
+  micBtn.disabled = !callReady;
 }
 
 function sendUserTurn(text){
   if(!text.trim()) return;
+  if(!callReady || !callId){
+    addBubble('(Aanya is getting ready — please try again in a moment)', 'system');
+    return;
+  }
   addBubble(text, 'caller');
   messages.push({role:"user", content:text});
   textInput.value = '';
@@ -559,6 +572,31 @@ micBtn.addEventListener('click', () => {
 });
 
 function startCall(){
+  callReady = false;
+  sendBtn.disabled = true;
+  micBtn.disabled = true;
+  const previousCallId = callId;
+  callId = null;
+  resetGeneration += 1;
+  const generation = resetGeneration;
+  fetch("/api/reset", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      old_call_id: previousCallId,
+      browser_token: browserToken,
+      reset_generation: resetGeneration
+    })
+  }).then(response => response.json()).then(data => {
+    if(generation !== resetGeneration) return;
+    callId = data.call_id;
+    callReady = true;
+    sendBtn.disabled = false;
+    micBtn.disabled = false;
+  }).catch(() => {
+    if(generation !== resetGeneration) return;
+    addBubble('(local receptionist service unavailable)', 'system');
+  });
   transcriptEl.innerHTML = '';
   messages = [];
   leadData = {name:null, phone:null, service:null, time:null, status:"in_progress"};

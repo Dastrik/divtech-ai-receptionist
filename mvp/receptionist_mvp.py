@@ -1,11 +1,15 @@
 import argparse
 import hashlib
+import hmac
 import json
+import os
 import re
+import secrets
 import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+from threading import RLock
 
 
 BUSINESS_HOURS = ("10:00", "20:00")
@@ -21,6 +25,29 @@ SERVICES = {
     "mani-pedi": "Mani-pedi",
     "bridal": "Bridal package",
 }
+PROCESS_LOCK = RLock()
+
+
+def load_phone_pepper():
+    configured = os.environ.get("RECEPTIONIST_HASH_PEPPER")
+    if configured:
+        return configured.encode("utf-8")
+    pepper_path = Path(__file__).resolve().parent / ".receptionist-pepper"
+    if pepper_path.exists():
+        return pepper_path.read_bytes()
+    value = secrets.token_bytes(32)
+    pepper_path.write_bytes(value)
+    pepper_path.chmod(0o600)
+    return value
+
+
+PHONE_PEPPER = load_phone_pepper()
+
+
+def phone_digest(phone):
+    if not isinstance(phone, str) or not phone:
+        return None
+    return hmac.new(PHONE_PEPPER, phone.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def mask_phone(phone):
@@ -114,9 +141,21 @@ def initialize_database(connection):
         )
         """
     )
+    connection.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS unique_confirmed_booking
+        ON leads(phone_hash, service, requested_time)
+        WHERE status = 'confirmed'
+        """
+    )
 
 
 def process_call(connection, call_id, call, requested_day=None):
+    with PROCESS_LOCK:
+        return _process_call(connection, call_id, call, requested_day)
+
+
+def _process_call(connection, call_id, call, requested_day=None):
     errors = []
     if not isinstance(call, dict):
         call = {}
@@ -163,13 +202,32 @@ def process_call(connection, call_id, call, requested_day=None):
     confidence = max(0, confidence)
 
     if not errors:
-        phone_hash = hashlib.sha256(phone.encode("utf-8")).hexdigest()
+        phone_hash = phone_digest(phone)
+        existing_self = connection.execute(
+            """
+            SELECT call_id FROM leads
+            WHERE call_id = ? AND phone_hash = ? AND service = ? AND requested_time = ? AND status = 'confirmed'
+            """,
+            (call_id, phone_hash, service, requested_time),
+        ).fetchone()
+        if existing_self:
+            return {
+                "call_id": call_id,
+                "name_masked": (name[0] + "*" * max(len(name) - 1, 0)) if name else None,
+                "phone_masked": mask_phone(phone),
+                "service": service,
+                "time": requested_time,
+                "status": "confirmed",
+                "confidence": confidence,
+                "errors": [],
+                "review_status": "none",
+            }
         existing = connection.execute(
             """
             SELECT call_id FROM leads
-            WHERE phone_hash = ? AND service = ? AND requested_time = ? AND status = 'confirmed'
+            WHERE call_id != ? AND phone_hash = ? AND service = ? AND requested_time = ? AND status = 'confirmed'
             """,
-            (phone_hash, service, requested_time),
+            (call_id, phone_hash, service, requested_time),
         ).fetchone()
         if existing:
             errors.append("duplicate_booking")
@@ -178,7 +236,8 @@ def process_call(connection, call_id, call, requested_day=None):
     status = "confirmed" if not errors else "needs_review"
     review_status = "none" if status == "confirmed" else "pending_human_review"
 
-    connection.execute(
+    try:
+        connection.execute(
         """
         INSERT OR REPLACE INTO leads (
             call_id, name_masked, phone_hash, service, requested_time,
@@ -188,7 +247,7 @@ def process_call(connection, call_id, call, requested_day=None):
         (
             call_id,
             (name[0] + "*" * max(len(name) - 1, 0)) if name else None,
-            hashlib.sha256(phone.encode("utf-8")).hexdigest() if phone else None,
+            phone_digest(phone),
             service,
             requested_time,
             status,
@@ -197,7 +256,31 @@ def process_call(connection, call_id, call, requested_day=None):
             review_status,
             datetime.now().isoformat(timespec="seconds"),
         ),
-    )
+        )
+    except sqlite3.IntegrityError:
+        status = "needs_review"
+        review_status = "pending_human_review"
+        errors.append("duplicate_booking")
+        connection.execute(
+            """
+            INSERT OR REPLACE INTO leads (
+                call_id, name_masked, phone_hash, service, requested_time,
+                status, confidence, validation_errors, review_status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                call_id,
+                (name[0] + "*" * max(len(name) - 1, 0)) if name else None,
+                phone_digest(phone),
+                service,
+                requested_time,
+                status,
+                20,
+                json.dumps(errors),
+                review_status,
+                datetime.now().isoformat(timespec="seconds"),
+            ),
+        )
 
     event = "lead_confirmed" if status == "confirmed" else "human_review_required"
     connection.execute(
